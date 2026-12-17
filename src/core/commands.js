@@ -45,6 +45,9 @@ function parseCommand(raw) {
   if (/\b(calendar|am i free|availability|book|schedule)\b/.test(text)) return { action: /\bbook|schedule\b/.test(text) ? "book" : "calendar" };
   if (/\b(fill|autofill|auto-fill)\b/.test(text)) return { action: "fill" };
   if (/\bpin\b/.test(text)) return { action: "pin" };
+  if (/\b(csv|copy csv|export csv)\b/.test(text)) return { action: "csv" };
+  if (/\b(json|copy json|export json)\b/.test(text)) return { action: "json" };
+  if (/\b(sheets|google sheets|append (?:to )?sheets?)\b/.test(text)) return { action: "sheets" };
   if (/\bcopy\b/.test(text)) return { action: "copy" };
   if (/\b(read (?:it |this )?(?:aloud|out)|read it)\b/.test(text)) return { action: "read" };
   if ((m = text.match(/^(?:search (?:my )?(?:history|captures|screenshots|memory)|find|where (?:was|is|did i see))\s+(?:for\s+)?(.+)/))) return { action: "search", query: m[1] };

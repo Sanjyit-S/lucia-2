@@ -12,6 +12,7 @@ const { parseCommand } = require("../core/commands");
 const { diagnosis, terminalPatch } = require("../core/fastpath");
 const { firstSentence } = require("../core/speech");
 const { meeting } = require("../core/meeting");
+const { parseTable, toCsv, toJson, formatTablePreview } = require("../core/table");
 const llm = require("../services/llm");
 const docs = require("../services/docs");
 const composio = require("../services/composio");
@@ -27,6 +28,8 @@ function describe(plan) {
       return { action: "GitHub issue", detail: `${plan.title} · ${plan.owner}/${plan.repo}` };
     case "event":
       return { action: "Calendar event", detail: `${plan.title} · ${plan.label}` };
+    case "sheet":
+      return { action: "Google Sheets", detail: `${plan.rows.length} rows · ${plan.range}` };
     case "close":
       return { action: "Closed issue", detail: `#${plan.number} · ${plan.owner}/${plan.repo}` };
     case "cancel":
@@ -569,6 +572,44 @@ class Agent {
           }
           return await this.output("docs", explanation, { source: doc, title: `${doc.source} · ${doc.title}` });
         }
+        case "csv": {
+          const rows = parseTable(text);
+          const out = toCsv(rows);
+          await this.copy(out, `Copied CSV (${rows.length} rows)`);
+          return await this.output("csv", out, { title: `CSV · ${rows.length} rows`, spoken: "Copied CSV.", mono: true, logged: true });
+        }
+        case "json": {
+          const rows = parseTable(text);
+          const out = toJson(rows);
+          await this.copy(out, `Copied JSON (${rows.length} rows)`);
+          return await this.output("json", out, { title: `JSON · ${rows.length} rows`, spoken: "Copied JSON.", mono: true, logged: true });
+        }
+        case "sheets": {
+          const rows = parseTable(text);
+          return await this.ui.show({
+            mode: "sheet",
+            rows,
+            preview: formatTablePreview(rows, 8),
+            sheetId: this.settings.sheetId || "",
+            range: this.settings.sheetRange || "Sheet1!A1",
+            simulate: this.settings.simulate,
+            item: this.view(),
+          }, { focus: true });
+        }
+        case "sheet-preview": {
+          const sheetId = String(options.sheetId || "").trim();
+          const range = String(options.range || "Sheet1!A1").trim() || "Sheet1!A1";
+          if (!sheetId) throw Error("Enter a Google Spreadsheet ID (from the sheet URL).");
+          const rows = Array.isArray(options.rows) && options.rows.length ? options.rows : parseTable(text);
+          if (sheetId !== this.settings.sheetId || range !== this.settings.sheetRange) {
+            this.store.update({ sheetId, sheetRange: range });
+          }
+          return await this.gate(
+            { kind: "sheet", sheetId, range, rows },
+            `Append ${rows.length} rows to Google Sheets`,
+            `Spreadsheet: ${sheetId}\nRange: ${range}\n\n${formatTablePreview(rows, 10)}`,
+          );
+        }
         case "copy":
           await this.copy(text, "Copied screen text");
           return await this.output("copy", text, { spoken: "Copied.", mono: true, logged: true });
@@ -616,7 +657,7 @@ class Agent {
   gate(plan, heading, preview) {
     const token = randomUUID();
     this.review = { token, plan };
-    const shown = preview ?? (plan.kind === "issue" ? `${plan.title}\n\n${plan.body}` : plan.kind === "event" ? `${plan.title}\n${plan.label} · ${plan.minutes} min${plan.email ? "\nInvite " + plan.email : "\nNo guests"}` : "");
+    const shown = preview ?? (plan.kind === "issue" ? `${plan.title}\n\n${plan.body}` : plan.kind === "event" ? `${plan.title}\n${plan.label} · ${plan.minutes} min${plan.email ? "\nInvite " + plan.email : "\nNo guests"}` : plan.kind === "sheet" ? `Spreadsheet: ${plan.sheetId}\nRange: ${plan.range}\n\n${formatTablePreview(plan.rows || [], 10)}` : "");
     this.ui.show({ mode: "review", token, heading, text: shown, simulate: this.settings.simulate && plan.kind !== "fill", kind: plan.kind });
     this.say(plan.kind === "fill" ? "Review the fields, then confirm." : "Here's the preview. Confirm when you're ready.");
   }

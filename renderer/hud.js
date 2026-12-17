@@ -137,6 +137,7 @@ function header(v) {
     activity: "Activity & undo",
     settings: "Settings",
     meeting: v.book ? "Book invite" : "Check calendar",
+    sheet: "Append to Sheets",
     conflict: "Calendar conflict",
     pin: v.title || "Pinned",
   };
@@ -152,6 +153,8 @@ function header(v) {
     icon(recording ? "stop" : "voice", recording ? "Release Ctrl + Shift or click to finish" : "Listen · hold Ctrl + Shift", () => act("voice"), recording);
     icon("snip", "Screenshot a region · double-tap Ctrl + Shift", () => act("snip"));
     icon("history", "Search captures · Ctrl + Shift + Space", () => act("history"));
+    icon("graph", "Concept graph", () => act("graph"));
+    icon("activity", "Activity & undo", () => act("activity"));
     icon("settings", "Settings", () => act("settings"));
     if (recording) for (const b of [...nav.children].slice(1)) b.disabled = true;
   } else icon("back", "Back", () => act("back"));
@@ -342,6 +345,29 @@ const views = {
     btn(row, "Draft reschedule reply", () => act("reschedule"), "primary");
     btn(row, "Pick another time", () => act("book"));
   },
+  sheet(v) {
+    const form = el(section, "form");
+    const cols = v.rows?.[0]?.length || 0;
+    const card = el(form, "div", "", "card mono");
+    card.textContent = v.preview || "";
+    const fields = el(form, "div", "", "fields");
+    const sheetId = input(fields, "Google Spreadsheet ID", "sheetId", v.sheetId || "", "text", true);
+    sheetId.placeholder = "Paste ID from docs.google.com/spreadsheets/d/<ID>/edit";
+    sheetId.required = true;
+    const range = input(fields, "Target range", "range", v.range || "Sheet1!A1", "text", true);
+    range.required = true;
+    el(form, "div", `${v.rows?.length || 0} rows × ${cols} cols · RAW insert${v.simulate ? " · simulation" : ""}`, "note");
+    const row = el(form, "div", "", "row");
+    el(row, "span", "", "grow");
+    btn(row, "Cancel", () => act("back"));
+    const go = el(row, "button", "Preview append", "primary");
+    go.type = "submit";
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      act("sheet-preview", { sheetId: sheetId.value, range: range.value, rows: v.rows });
+    };
+    setTimeout(() => sheetId.focus(), 30);
+  },
   settings: drawSettings,
   pin(v) {
     const card = el(section, "div", "", "card");
@@ -491,8 +517,11 @@ function drawSettings(v) {
   key.placeholder = s.composioConfigured ? "Saved — leave blank to keep" : "From dashboard.composio.dev";
   const user = input(conn, "Composio user ID", "user", s.composioUser || "");
   const repo = input(conn, "GitHub repo for issues", "repo", s.repo || "");
+  const sheetId = input(conn, "Google Sheets ID (optional)", "sheetId", s.sheetId || "", "text", true);
+  sheetId.placeholder = "Spreadsheet ID for table appends";
+  const sheetRange = input(conn, "Default Sheet range", "sheetRange", s.sheetRange || "Sheet1!A1");
   const simulate = check(conn, "Simulation mode — preview writes, send nothing", s.simulate);
-  el(conn, "div", "Connect GitHub and Google Calendar in your Composio project. Every write still waits for your Confirm.", "note wide");
+  el(conn, "div", "Connect GitHub, Google Calendar, and Google Sheets in your Composio project. Every write still waits for your Confirm.", "note wide");
 
   const data = group(prefs, "Data");
   const login = check(data, "Start Lucia when Windows starts", s.launchAtLogin);
@@ -529,6 +558,8 @@ function drawSettings(v) {
         composioKey: key.value.trim(),
         composioUser: user.value.trim(),
         repo: repo.value.trim(),
+        sheetId: sheetId.value.trim(),
+        sheetRange: sheetRange.value.trim() || "Sheet1!A1",
         simulate: simulate.checked,
         launchAtLogin: login.checked,
       },

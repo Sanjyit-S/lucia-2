@@ -192,3 +192,52 @@ test("a cancelled model reply cannot speak over the next voice request", async t
   agent.cancel();
   assert.ok(!events.includes("speech Old answer"));
 });
+
+test("agent handles CSV, JSON, and Google Sheets preview + simulated confirm", async () => {
+  const copied = [];
+  const views = [];
+  const settings = { speak: false, block: [], simulate: true, sheetId: "", sheetRange: "Sheet1!A1" };
+  const agent = new Agent({
+    store: {
+      items: [],
+      audit: [],
+      settings,
+      addItem() {},
+      log(action, detail, undo) { return { id: "log-1", action, detail, undo }; },
+      update(next) { Object.assign(settings, next); },
+    },
+    ui: { show: (v) => views.push(v), hide() {}, toast() {} },
+    clipboard: { read: async () => [], readText: async () => "", writeText: async (t) => copied.push(t) },
+    speaker: Object.assign(() => {}, { stop() {} }),
+    isOwnWindow: () => false,
+    ears: { start: () => true, stop() {}, cancel() {} },
+    worker: { async run() { return {}; } },
+  });
+  agent.current = {
+    id: "cap-table",
+    app: "chrome",
+    type: "TABLE",
+    label: "table",
+    text: "Plan\tPrice\nFree\t$0\nPro\t$20",
+    chips: [{ id: "csv", label: "Copy CSV" }, { id: "json", label: "Copy JSON" }, { id: "sheets", label: "Append Sheets" }],
+  };
+
+  await agent.act("csv");
+  assert.match(copied[0], /"Plan","Price"/);
+
+  await agent.act("json");
+  assert.equal(JSON.parse(copied[1])[1].Plan, "Pro");
+
+  await agent.act("sheets");
+  assert.equal(views.at(-1).mode, "sheet");
+
+  await agent.act("sheet-preview", { sheetId: "abc123", range: "Data!A1", rows: views.at(-1).rows });
+  const review = views.at(-1);
+  assert.equal(review.mode, "review");
+  assert.equal(settings.sheetId, "abc123");
+
+  await agent.confirm(review.token);
+  const done = views.at(-1);
+  assert.equal(done.mode, "result");
+  assert.match(done.text, /GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND/);
+});

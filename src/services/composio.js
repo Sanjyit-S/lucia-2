@@ -67,7 +67,10 @@ async function freeBusy(settings, start, minutes, signal) {
       fields: "items(id,status,summary,start,end,transparency,attendees(self,responseStatus))",
     }, signal),
   );
-  const items = (data.items || []).filter(
+  if (!Array.isArray(data?.items) || data.nextPageToken) {
+    throw Error("Could not verify calendar availability.");
+  }
+  const items = data.items.filter(
     (e) => e.status !== "cancelled" && e.transparency !== "transparent" && !e.attendees?.some((a) => a.self && a.responseStatus === "declined"),
   );
   return { free: items.length === 0, events: items.map((e) => e.summary || "Busy") };
@@ -95,6 +98,17 @@ function preview(plan) {
       };
     case "close":
       return { slug: "GITHUB_UPDATE_AN_ISSUE", args: { owner: plan.owner, repo: plan.repo, issue_number: plan.number, state: "closed", state_reason: "not_planned" } };
+    case "sheet":
+      return {
+        slug: "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND",
+        args: {
+          spreadsheetId: plan.sheetId,
+          range: plan.range || "Sheet1!A1",
+          values: plan.rows,
+          valueInputOption: "RAW",
+          insertDataOption: "INSERT_ROWS",
+        },
+      };
     case "cancel":
       return { slug: "GOOGLECALENDAR_DELETE_EVENT", args: { calendar_id: "primary", event_id: plan.id, send_updates: "all" } };
     default:
@@ -109,6 +123,12 @@ async function publish(settings, plan, signal) {
     const undo = plan.kind === "issue" ? { kind: "close", owner: plan.owner, repo: plan.repo, number: 0, simulated: true } : plan.kind === "event" ? { kind: "cancel", id: "sim-" + fake, simulated: true } : null;
     return { text: `Simulated ${slug} — nothing was sent.`, simulated: true, slug, args, undo };
   }
+  if (plan.kind === "event") {
+    const check = await freeBusy(settings, plan.start, plan.minutes || 30, signal);
+    if (!check.free) {
+      throw Error(`Conflict on your primary calendar (${check.events.join(", ")}). Choose another time or draft a reschedule.`);
+    }
+  }
   const data = unwrap(await execute(settings, slug, args, signal));
   if (plan.kind === "issue") {
     if (!data?.number) throw Error("GitHub did not return an issue number. Check the repository before retrying.");
@@ -118,6 +138,10 @@ async function publish(settings, plan, signal) {
     const id = data?.id || data?.event?.id;
     if (!id) throw Error("Calendar did not confirm the event. Check your calendar before retrying.");
     return { text: `Booked “${plan.title}” · ${plan.label || plan.start}`, url: data.htmlLink, undo: { kind: "cancel", id } };
+  }
+  if (plan.kind === "sheet") {
+    const updated = data?.updates?.updatedRange || plan.range || "Sheet1!A1";
+    return { text: `Appended ${plan.rows.length} rows to ${updated}` };
   }
   if (plan.kind === "close") return { text: `Closed issue #${plan.number}` };
   if (plan.kind === "cancel") return { text: "Cancelled the calendar event." };

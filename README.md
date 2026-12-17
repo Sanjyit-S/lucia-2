@@ -1,6 +1,6 @@
-# Lucía — ambient, screen-aware second brain for Windows
+# Lucía 2 — ambient, screen-aware second brain for Windows
 
-Hold **Ctrl + Shift** to speak and release to send. Double-tap the same shortcut to snip a region silently. The draggable bar has a microphone, a region screenshot tool, search, settings and close. Click Lucia’s name or logo after a capture to see what she read and the suggested actions.
+Hold **Ctrl + Shift** to speak and release to send. Double-tap the same shortcut to snip a region silently. The draggable liquid-glass bar has a microphone, a region screenshot tool, search, concept graph, activity & undo, settings, and close. Click Lucia’s name or logo after a capture to see what she read and the suggested actions.
 
 [Three-minute live demo and voice command guide](docs/lucia-showcase.md)
 
@@ -63,7 +63,8 @@ Lucia keeps up to 3,000 redacted text captures on this PC. Linking considers the
 | 3 | Suggested actions in capture details | `src/core/router.js` `CHIPS` |
 | 4 | Auto-linked concept graph | `src/core/memory.js` `graph()`, graph view in `renderer/hud.js` |
 | 5 | Stack-trace auto-healer + GitHub issue | `src/core/fastpath.js`, `issue` action → Composio |
-| 6 | Calendar conflict negotiator: check free/busy, book or draft a reschedule | `src/core/meeting.js`, `src/services/composio.js` |
+| 6 | Calendar conflict negotiator: check free/busy (with pagination guard & pre-booking race re-check), book or draft a reschedule | `src/core/meeting.js`, `src/services/composio.js` |
+| 6b | Table extractor: Copy CSV (with formula-injection protection), Copy JSON, or Append to Google Sheets | `src/core/table.js`, `src/services/composio.js` |
 | 7 | Ghost form auto-filler from your saved profile (UI Automation; never touches password fields) | `native/Desktop.cs` `Fill()` |
 | 8 | Tone-matched replies | `reply` / `short` tasks in `src/services/llm.js` |
 | 9 | Chrome, YouTube and show desktop commands | `src/core/commands.js`, `native/worker.ps1` |

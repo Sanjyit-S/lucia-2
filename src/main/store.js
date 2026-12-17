@@ -18,7 +18,9 @@ const DEFAULTS = {
   composioKey: "",
   composioUser: "",
   simulate: true,
-  repo: "Sanjyit-S/jason-and-lucia",
+  repo: "Sanjyit-S/lucia-2",
+  sheetId: "",
+  sheetRange: "Sheet1!A1",
   launchAtLogin: false,
   paused: false,
 };

@@ -287,3 +287,81 @@ test("current information opens the web, general conversation stays local", () =
   assert.equal(parseCommand("Open ChatGPT").action, "chatgpt");
   assert.equal(parseCommand("Bring Chrome to the front").action, "chrome");
 });
+
+const { parseTable, toCsv, toJson } = require("../src/core/table");
+
+test("table parser handles tabs, pipes, CSV, formula-injection guard, and JSON objects", () => {
+  const rows = parseTable("Item\tQty\tFormula\tDelta\nApples\t3\t=SUM(A1:A2)\t-5.25\nPears\t2\t@evil\t+10");
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0][0], "Item");
+  const csvOut = toCsv(rows);
+  assert.match(csvOut, /"'=SUM\(A1:A2\)"/);
+  assert.match(csvOut, /"'@evil"/);
+  assert.match(csvOut, /"'\+10"/);
+  // Plain negative numbers stay numeric
+  assert.match(csvOut, /"-5\.25"/);
+  const parsed = JSON.parse(toJson(rows));
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].Item, "Apples");
+  assert.equal(parsed[0].Qty, "3");
+});
+
+test("TABLE route offers csv, json, and sheets chips and voice commands route cleanly", () => {
+  const r = route("Plan\tLimit\tPrice\nFree\t60/min\t$0\nPro\t600/min\t$20", "chrome");
+  assert.equal(r.type, "TABLE");
+  assert.deepEqual(r.chips.map((c) => c.id), ["csv", "json", "sheets"]);
+  assert.equal(parseCommand("copy csv").action, "csv");
+  assert.equal(parseCommand("export json").action, "json");
+  assert.equal(parseCommand("append to sheets").action, "sheets");
+});
+
+test("composio sheet append preview, freeBusy pagination guard, and pre-booking conflict re-check", async () => {
+  const sheetPlan = { kind: "sheet", sheetId: "sheet-123", range: "Sheet1!A1", rows: [["A", "B"], ["1", "2"]] };
+  const p = composio.preview(sheetPlan);
+  assert.equal(p.slug, "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND");
+  assert.equal(p.args.valueInputOption, "RAW");
+  assert.equal(p.args.spreadsheetId, "sheet-123");
+
+  const origFetch = global.fetch;
+  try {
+    // 1. freeBusy must reject paginated responses (nextPageToken)
+    global.fetch = async () => ({
+      ok: true,
+      status: 200,
+      async json() { return { successful: true, data: { items: [], nextPageToken: "more" } }; },
+    });
+    await assert.rejects(
+      () => composio.freeBusy({ simulate: false, composioKey: "k", composioUser: "u" }, "2099-05-01T14:00", 30),
+      /Could not verify calendar availability/i,
+    );
+
+    // 2. publish("event") must re-check availability and block if a conflict appeared
+    let calls = 0;
+    global.fetch = async () => {
+      calls++;
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return { successful: true, data: { items: [{ id: "ev1", status: "confirmed", summary: "Overlap" }] } };
+        },
+      };
+    };
+    await assert.rejects(
+      () => composio.publish({ simulate: false, composioKey: "k", composioUser: "u" }, { kind: "event", title: "Sync", start: "2099-05-01T14:00", minutes: 30 }),
+      /Conflict on your primary calendar/i,
+    );
+    assert.equal(calls, 1);
+
+    // 3. publish("sheet") returns updated range
+    global.fetch = async () => ({
+      ok: true,
+      status: 200,
+      async json() { return { successful: true, data: { updates: { updatedRange: "Sheet1!A2:B3" } } }; },
+    });
+    const done = await composio.publish({ simulate: false, composioKey: "k", composioUser: "u" }, sheetPlan);
+    assert.match(done.text, /Appended 2 rows to Sheet1!A2:B3/);
+  } finally {
+    global.fetch = origFetch;
+  }
+});
